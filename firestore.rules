@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- User Validation Blueprint ---
+    function isValidUser(data) {
+      return data.uid == request.auth.uid 
+        && data.email is string && data.email.size() <= 256
+        && (data.get('displayName', '') is string && data.get('displayName', '').size() <= 128)
+        && (data.get('preferences', null) == null || (data.preferences is map && data.preferences.size() <= 5))
+        && (data.get('memories', null) == null || (data.memories is list && data.memories.size() <= 50))
+        && data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      // 3. Path Variable Hardening
+      allow get: if isOwner(userId) && isValidId(userId);
+
+      // 8. Secure List Queries (though we don't list users, good practice)
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      allow create: if isOwner(userId) && isValidId(userId)
+        && isValidUser(incoming())
+        // 2. Validation Blueprints (Anti-Update-Gap) - Exact Keys
+        && incoming().keys().hasAll(['uid', 'email', 'updatedAt'])
+        && incoming().keys().size() <= 6;
+
+      allow update: if isOwner(userId) && isValidId(userId)
+        && isValidUser(incoming())
+        // 9. Immortal Fields
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && (
+          // 4. Tiered Identity Logic / Action-Based Update Pattern
+          // Action: Update Preferences
+          (incoming().diff(existing()).affectedKeys().hasOnly(['preferences', 'updatedAt'])) ||
+          // Action: Add Memory
+          (incoming().diff(existing()).affectedKeys().hasOnly(['memories', 'updatedAt'])) ||
+          // Action: Profile Edit
+          (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          // Action: Comprehensive Update
+          (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferences', 'memories', 'updatedAt']))
+        );
+
+      allow delete: if false; 
+    }
+  }
+}

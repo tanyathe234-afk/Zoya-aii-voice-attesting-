@@ -1,0 +1,34 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile containing preferences and memories for Zoya.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "preferences": {
+          "type": "object",
+          "properties": {
+            "nickname": { "type": "string" },
+            "vibe": { "type": "string", "enum": ["sassy", "sweet", "neutral"] }
+          }
+        },
+        "memories": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Short snippets of information Zoya learned about the user."
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Individual user settings and learned context."
+    }
+  }
+}
